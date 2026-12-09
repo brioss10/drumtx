@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>drumtx – calibrazione</title>
+<meta name="description" content="Registrazione guidata per calibrare la trascrizione della batteria dal microfono del telefono.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: strumento da sala prove, pratico e leggibile da due metri.
+   IDEA: il display di un metronomo da palco: una sola cosa grande da guardare mentre si suona.
+   PICTURE: in sessione, il cerchio che lampeggia sul colpo o sul battito riempie lo schermo.
+   COLOUR and TYPE: impostazioni chiare su carta, sessione su nero con un solo accento rosso "rec"; Barlow Condensed per numeri e nomi, Inter per il resto.
+   LAYOUT: una colonna; in sessione tutto centrato, comandi piccoli in basso. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#121212);--card:light-dark(#fff,#1c1c1c);--ink:light-dark(#141414,#efefef);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#dedbd4,#2e2e2e);--rec:#e5322d;--ok:#1f8a4c;--warn:#c77700}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--rec);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+header h1{font-size:40px}header p{color:var(--mut);margin:6px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px}
+.card h2{font-size:26px;margin-bottom:8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.meter{height:22px;border-radius:6px;background:var(--line);position:relative;overflow:hidden;margin:12px 0 6px}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--ok);width:0}
+.meter b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);left:0}
+.meter.hot i{background:var(--rec)}
+.small{font-size:14px;color:var(--mut)}
+.flags{font-size:14px;margin-top:8px}.flags span{display:inline-block;margin:2px 10px 2px 0}
+.good{color:var(--ok)}.bad{color:var(--rec)}.unk{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-weight:600;font-size:13px;color:var(--mut)}
+td input[type=text]{width:100%;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+td input[type=number],.num{width:70px;min-height:40px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}
+td input[type=checkbox]{width:22px;height:22px}
+.x{min-height:36px;padding:0 10px}
+label.opt{display:flex;gap:10px;align-items:flex-start;margin-top:10px}
+label.opt input{width:22px;height:22px;margin-top:2px;flex:none}
+.tot{margin-top:10px;font-size:15px}
+</style>
+<div class="wrap" id="setup">
+  <header>
+    <h1>Calibrazione batteria</h1>
+    <p>Registra la calibrazione del kit e i groove di prova in un unico file, con i colpi già etichettati. Poi carica il file in chat.</p>
+  </header>
+
+  <section class="card">
+    <h2>1. Microfono</h2>
+    <div class="row">
+      <button class="main" id="micBtn">Attiva microfono</button>
+      <select id="devSel" hidden></select>
+    </div>
+    <div class="meter" id="meter"><i></i><b></b></div>
+    <div class="small"><span id="lvl">—</span> · picco massimo <span id="pk">—</span> · colpi a fondo scala <span id="clip">0</span></div>
+    <div class="flags" id="flags"></div>
+    <p class="small">Prova con un colpo forte di rullante: il picco deve restare sotto −1 dBFS. Se arriva a fondo scala, allontana un po' il telefono.</p>
+  </section>
+
+  <section class="card">
+    <h2>2. Pezzi da calibrare</h2>
+    <p class="small">Nell'ordine in cui li suoni. Puoi rinominarli; le sigle sotto i nomi servono al programma.</p>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th></th><th>Pezzo</th><th>Colpi</th><th>Ogni (s)</th><th></th></tr></thead>
+      <tbody id="kitBody"></tbody>
+    </table></div>
+    <div class="row" style="margin-top:10px">
+      <select id="addType"><option value="CRASH">Crash</option><option value="TOM">Tom</option><option value="OTHER">Altro</option></select>
+      <button id="addBtn">Aggiungi pezzo</button>
+      <button id="resetBtn">Ripristina kit standard</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Groove</h2>
+    <div class="row"><label>BPM <input class="num" type="number" id="bpm" min="40" max="260"></label></div>
+    <div style="overflow-x:auto;margin-top:8px"><table>
+      <thead><tr><th></th><th>Sezione</th><th>Battute</th><th></th></tr></thead>
+      <tbody id="progBody"></tbody>
+    </table></div>
+    <div class="row" style="margin-top:10px"><button id="addSec">Aggiungi sezione</button></div>
+    <label class="opt"><input type="checkbox" id="click"><span>Click audio dal telefono. Solo con cuffie a filo <b>senza microfono</b>: le cuffie Bluetooth o con microfono spostano la registrazione sul loro microfono. Senza spunta il tempo è solo visivo: puoi usare il tuo metronomo allo stesso BPM.</span></label>
+  </section>
+
+  <section class="card">
+    <h2>4. Tempi</h2>
+    <div class="row">
+      <label>Per sederti al kit <input class="num" type="number" id="settle" min="3" max="120"> s</label>
+      <label>Pausa prima dei groove <input class="num" type="number" id="prep" min="3" max="120"> s</label>
+    </div>
+    <label class="opt"><input type="checkbox" id="doCal"><span>Calibrazione</span></label>
+    <label class="opt"><input type="checkbox" id="doGroove"><span>Groove</span></label>
+    <p class="tot" id="tot"></p>
+    <button class="main" id="startBtn" disabled>Inizia la registrazione</button>
+    <p class="small">Lo schermo resta acceso. Non uscire dalla pagina durante la registrazione: Safari potrebbe fermarla.</p>
+  </section>
+  <p class="small">drumtx calibrazione v0.1 · niente viene inviato: il file resta sul telefono finché non lo salvi.</p>
+</div>
+
+<style>
+#stage{position:fixed;inset:0;background:#0b0b0b;color:#f2f2f2;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));text-align:center}
+#stage.on{display:flex}
+.topbar{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#aaa}
+.rec{color:#fff;display:flex;align-items:center;gap:8px}.rec::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--rec)}
+.mini{width:120px;height:8px;background:#333;border-radius:4px;overflow:hidden}.mini i{display:block;height:100%;width:0;background:#3c3}
+#phase{font-size:clamp(20px,5vw,30px);color:#bbb;margin-top:4vh}
+#name{font-size:clamp(48px,13vw,120px);margin-top:8px;text-wrap:balance}
+#circle{width:min(56vw,44vh);aspect-ratio:1;border-radius:50%;border:6px solid #333;display:grid;place-items:center;margin:2vh 0;transition:background .12s,border-color .12s}
+#circle.flash{background:var(--rec);border-color:var(--rec);transition:none}
+#circle.beat{background:#f2f2f2;border-color:#f2f2f2;color:#0b0b0b;transition:none}
+#count{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;font-size:clamp(56px,16vw,150px)}
+#sub{font-size:clamp(18px,4.5vw,28px);color:#ccc;min-height:1.4em}
+#next{font-size:16px;color:#888;min-height:1.4em}
+.stagebtns{display:flex;gap:10px}.stagebtns button{background:#222;color:#eee;border-color:#444}
+</style>
+<div id="stage" role="main">
+  <div class="topbar"><span class="rec" id="recT">0:00</span><span class="mini"><i id="miniLvl"></i></span></div>
+  <div>
+    <div id="phase"></div>
+    <div id="name" class="big"></div>
+  </div>
+  <div id="circle"><span id="count"></span></div>
+  <div><div id="sub"></div><div id="next"></div></div>
+  <div class="stagebtns"><button id="stopBtn">Ferma e salva</button></div>
+</div>
+
+<style>
+#done .sum{font-size:15px;margin:8px 0 0}
+</style>
+<div class="wrap" id="done" hidden>
+  <header><h1>Registrazione pronta</h1><p id="doneInfo"></p></header>
+  <section class="card">
+    <h2>Salva il file</h2>
+    <p class="small">Il file WAV contiene audio e marcatori. Salvalo in File o mandalo dove ti è comodo, poi caricalo in chat.</p>
+    <div class="row"><button class="main" id="saveWav">Salva WAV</button><button id="saveJson">Solo marcatori (JSON)</button></div>
+    <p class="sum" id="saveMsg"></p>
+  </section>
+  <section class="card"><button id="againBtn">Nuova registrazione</button></section>
+</div>
+
+<script>
+{
+const VERSION='0.1';
+const $=id=>document.getElementById(id);
+const KIT=[['KICK','Cassa',8,1.5],['SNARE','Rullante',8,1.5],['SNARE_GHOST','Rullante ghost (piano)',8,1.5],
+ ['HH_CLOSED','Hi-hat chiuso',8,1.5],['HH_SOFT','Hi-hat chiuso piano',8,1.5],['HH_PEDAL','Hi-hat col piede',8,1.5],
+ ['HH_OPEN','Hi-hat aperto',8,3],['CRASH_1','Crash 1',8,3],['CRASH_2','Crash 2',8,3],['RIDE','Ride',8,2.5],
+ ['TOM1','Tom 1 (il più acuto)',8,1.5],['TOM2','Tom 2',8,1.5],['TOM3','Tom 3',8,1.5],['TOM4','Tom 4',8,1.5],['TOM5','Tom 5 (il più grave)',8,1.5]]
+ .map(([id,label,n,every])=>({id,label,n,every,on:true}));
+const PROG=[['Beat base: hi-hat in ottavi, cassa su 1 e 3, rullante su 2 e 4',8],
+ ['Beat con Crash 1 sull\'1 delle battute 1 e 5',8],['Beat con Crash 2 sull\'1 delle battute 1 e 5',8],
+ ['Passaggi di tom: 4 colpi per tom, dal più acuto al più grave, ripeti',8]].map(([name,bars])=>({name,bars,on:true}));
+const DEF={kit:KIT,prog:PROG,bpm:110,click:false,settle:15,prep:20,doCal:true,doGroove:true};
+let S;
+try{S=Object.assign(structuredClone(DEF),JSON.parse(localStorage.getItem('drumtx-cal')||'{}'))}catch(e){S=structuredClone(DEF)}
+const save=()=>{try{localStorage.setItem('drumtx-cal',JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function renderKit(){
+  $('kitBody').innerHTML=S.kit.map((p,i)=>`<tr><td><input type="checkbox" data-k="on" data-i="${i}" ${p.on?'checked':''} aria-label="usa"></td>
+  <td><input type="text" data-k="label" data-i="${i}" value="${esc(p.label)}"><div class="small">${esc(p.id)}</div></td>
+  <td><input type="number" min="2" max="30" data-k="n" data-i="${i}" value="${p.n}"></td>
+  <td><input type="number" min="0.8" max="10" step="0.5" data-k="every" data-i="${i}" value="${p.every}"></td>
+  <td><button class="x" data-del="${i}" aria-label="togli">×</button></td></tr>`).join('');
+  $('progBody').innerHTML=S.prog.map((p,i)=>`<tr><td><input type="checkbox" data-pk="on" data-i="${i}" ${p.on?'checked':''} aria-label="usa"></td>
+  <td><input type="text" data-pk="name" data-i="${i}" value="${esc(p.name)}"></td>
+  <td><input type="number" min="1" max="64" data-pk="bars" data-i="${i}" value="${p.bars}"></td>
+  <td><button class="x" data-pdel="${i}" aria-label="togli">×</button></td></tr>`).join('');
+  for(const k of ['bpm','settle','prep'])$(k).value=S[k];
+  for(const k of ['click','doCal','doGroove'])$(k).checked=S[k];
+  totals();
+}
+function onInput(e){
+  const t=e.target,i=+t.dataset.i;
+  if(t.dataset.k){const k=t.dataset.k;S.kit[i][k]=k==='on'?t.checked:k==='label'?t.value:Math.max(+t.min||0,+t.value||0)}
+  else if(t.dataset.pk){const k=t.dataset.pk;S.prog[i][k]=k==='on'?t.checked:k==='name'?t.value:Math.max(1,+t.value||1)}
+  else if(['bpm','settle','prep'].includes(t.id))S[t.id]=+t.value||DEF[t.id];
+  else if(['click','doCal','doGroove'].includes(t.id))S[t.id]=t.checked;
+  save();totals();
+}
+document.addEventListener('input',onInput);document.addEventListener('change',onInput);
+document.addEventListener('click',e=>{
+  const d=e.target.dataset;
+  if(d.del!==undefined){S.kit.splice(+d.del,1);save();renderKit()}
+  if(d.pdel!==undefined){S.prog.splice(+d.pdel,1);save();renderKit()}
+});
+$('addBtn').onclick=()=>{const t=$('addType').value;let n=1;const pre=t==='TOM'?'TOM':t+'_';
+  while(S.kit.some(p=>p.id===pre+n))n++;
+  S.kit.push({id:pre+n,label:t==='TOM'?'Tom '+n:t==='CRASH'?'Crash '+n:'Altro '+n,n:8,every:t==='CRASH'?3:1.5,on:true});save();renderKit()};
+$('resetBtn').onclick=()=>{S.kit=structuredClone(KIT);save();renderKit()};
+$('addSec').onclick=()=>{S.prog.push({name:'Nuova sezione',bars:8,on:true});save();renderKit()};
+
+// ---------- timeline ----------
+const ANN=3;
+function buildTimeline(t0){
+  const steps=[],marks=[];let t=t0;
+  const beat=60/S.bpm;
+  steps.push({t,kind:'settle',dur:S.settle});t+=S.settle;
+  if(S.doCal){
+    steps.push({t,kind:'silence',dur:4});marks.push({t,type:'silence_start'});t+=4;marks.push({t,type:'silence_end'});
+    const pieces=S.kit.filter(p=>p.on);
+    pieces.forEach((p,j)=>{
+      steps.push({t,kind:'announce',dur:ANN,piece:p,next:pieces[j+1]});t+=ANN;
+      const cues=[];for(let i=0;i<p.n;i++){cues.push(t+i*p.every);marks.push({t:t+i*p.every,type:'cue',piece:p.id,label:p.label,i:i+1})}
+      const dur=p.n*p.every+Math.max(1,p.every);
+      steps.push({t,kind:'piece',dur,piece:p,cues,next:pieces[j+1]});t+=dur;
+    });
+  }
+  if(S.doGroove){
+    const secs=S.prog.filter(p=>p.on);
+    if(secs.length){
+      steps.push({t,kind:'prep',dur:S.prep,sec:secs[0]});t+=S.prep;
+      secs.forEach((s,j)=>{
+        steps.push({t,kind:'countin',dur:4*beat,sec:s,beat});t+=4*beat;
+        marks.push({t,type:'section_start',name:s.name,bars:s.bars,bpm:S.bpm});
+        steps.push({t,kind:'section',dur:s.bars*4*beat,sec:s,beat,next:secs[j+1]});t+=s.bars*4*beat;
+        marks.push({t,type:'section_end',name:s.name});
+        if(j<secs.length-1){steps.push({t,kind:'rest',dur:Math.max(4,2*4*beat),sec:secs[j+1]});t+=Math.max(4,2*4*beat)}
+      });
+    }
+  }
+  steps.push({t,kind:'end',dur:1.5});t+=1.5;
+  return {steps,marks,end:t};
+}
+function totals(){
+  const tl=buildTimeline(0);const m=Math.floor(tl.end/60),s=Math.round(tl.end%60);
+  const mb=tl.end*48000*2/1048576;
+  $('tot').textContent=`Durata prevista ${m}:${String(s).padStart(2,'0')} · file di circa ${Math.round(mb)} MB`;
+}
+
+// ---------- audio ----------
+let ctx,stream,node,src,chunks=[],nRec=0,recording=false,recStartFrame=null,maxPk=0,clips=0,lastPk=0,trackSettings={};
+const WORKLET=`class R extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0;this.p=0}
+process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;for(let i=0;i<c.length;i++){const v=c[i],a=v<0?-v:v;if(a>this.p)this.p=a;this.b[this.n++]=v;
+if(this.n===this.b.length){this.port.postMessage({f:currentFrame+i+1-this.n,d:this.b,p:this.p});this.b=new Float32Array(2048);this.n=0;this.p=0}}return true}}
+registerProcessor('rec',R);`;
+const db=v=>v>0?20*Math.log10(v):-120;
+async function startMic(deviceId){
+  if(!navigator.mediaDevices?.getUserMedia){$('flags').innerHTML='<span class="bad">Questo browser non dà accesso al microfono. Serve una pagina https in Safari o Chrome.</span>';return}
+  const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
+  if(deviceId)audio.deviceId={exact:deviceId};
+  try{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=await navigator.mediaDevices.getUserMedia({audio});
+    if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+      const url=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url)}
+    await ctx.resume();
+    if(src)src.disconnect();
+    src=ctx.createMediaStreamSource(stream);
+    if(!node){node=new AudioWorkletNode(ctx,'rec',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit'});
+      node.port.onmessage=onChunk;const g=ctx.createGain();g.gain.value=0;node.connect(g).connect(ctx.destination)}
+    src.connect(node);
+    const tr=stream.getAudioTracks()[0];trackSettings=tr.getSettings?tr.getSettings():{};
+    showFlags(tr.label);
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    if(devs.length>1){$('devSel').hidden=false;$('devSel').innerHTML=devs.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId===trackSettings.deviceId?'selected':''}>${esc(d.label||'Microfono')}</option>`).join('')}
+    $('micBtn').textContent='Microfono attivo';$('micBtn').disabled=true;$('startBtn').disabled=false;
+  }catch(e){$('flags').innerHTML=`<span class="bad">Microfono non disponibile: ${esc(e.message||e.name)}</span>`}
+}
+function showFlags(label){
+  const f=(k,txt)=>{const v=trackSettings[k];return v===false?`<span class="good">${txt}: spento</span>`:v===true?`<span class="bad">${txt}: acceso</span>`:`<span class="unk">${txt}: non dichiarato</span>`};
+  $('flags').innerHTML=`<span>${esc(label||'Microfono')} · ${ctx.sampleRate} Hz</span>`+f('autoGainControl','Volume automatico')+f('echoCancellation','Cancellazione eco')+f('noiseSuppression','Riduzione rumore');
+}
+$('devSel').onchange=e=>startMic(e.target.value);
+$('micBtn').onclick=()=>startMic();
+function onChunk(e){
+  const {f,d,p}=e.data;lastPk=Math.max(lastPk,p);
+  if(!recording)return;
+  if(recStartFrame===null)recStartFrame=f;
+  const q=new Int16Array(d.length);
+  for(let i=0;i<d.length;i++){let v=d[i];if(v>=0.999||v<=-0.999)clips++;v=v<-1?-1:v>1?1:v;q[i]=v<0?v*32768:v*32767}
+  chunks.push(q);nRec+=d.length;if(p>maxPk)maxPk=p;
+}
+function meterLoop(){
+  const v=db(lastPk);lastPk*=0.6;
+  const w=Math.max(0,Math.min(100,(v+60)/60*100));
+  if(!recording){$('meter').firstElementChild.style.width=w+'%';$('meter').classList.toggle('hot',v>-1);
+    $('lvl').textContent=v<-100?'—':v.toFixed(1)+' dBFS'}
+  else $('miniLvl').style.width=w+'%';
+  requestAnimationFrame(meterLoop);
+}
+requestAnimationFrame(meterLoop);
+// peak hold outside recording, for the setup test
+setInterval(()=>{if(!recording&&lastPk>maxPk){maxPk=lastPk}if(!recording){$('pk').textContent=maxPk?db(maxPk).toFixed(1)+' dBFS':'—';
+  $('meter').lastElementChild.style.left=Math.max(0,Math.min(100,(db(maxPk)+60)/60*100))+'%'}},100);
+
+// ---------- session ----------
+let TL,wake=null,raf,clickNext=0;
+async function lockScreen(){try{wake=await navigator.wakeLock?.request('screen')}catch(e){wake=null}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&recording)lockScreen()});
+$('startBtn').onclick=async()=>{
+  await ctx.resume();chunks=[];nRec=0;recStartFrame=null;maxPk=0;clips=0;recording=true;
+  await lockScreen();
+  TL=buildTimeline(ctx.currentTime+0.6);TL.created=new Date();clickNext=0;
+  $('setup').hidden=true;$('stage').classList.add('on');
+  raf=requestAnimationFrame(stageLoop);
+};
+$('stopBtn').onclick=()=>finish();
+const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+function scheduleClicks(now){
+  if(!S.click)return;
+  const beats=[];
+  for(const s of TL.steps)if(s.kind==='countin'||s.kind==='section'){const n=Math.round(s.dur/s.beat);for(let i=0;i<n;i++)beats.push([s.t+i*s.beat,s.kind==='countin'?i===0:i%4===0])}
+  for(;clickNext<beats.length&&beats[clickNext][0]<now+0.4;clickNext++){
+    const [t,acc]=beats[clickNext];if(t<now)continue;
+    const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=acc?1600:1000;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.5,t+0.002);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+0.06);
+  }
+}
+function stageLoop(){
+  const now=ctx.currentTime;scheduleClicks(now);
+  const st=TL.steps.filter(s=>s.t<=now).pop()||TL.steps[0];
+  const el=now-st.t,left=Math.ceil(st.dur-el);
+  $('recT').textContent=mmss(recStartFrame===null?0:now-recStartFrame/ctx.sampleRate);
+  let phase='',name='',count='',sub='',next='',cls='';
+  if(st.kind==='settle'){phase='Registrazione avviata';name='Vai alla batteria';count=left;sub='Siediti e resta fermo'}
+  else if(st.kind==='silence'){phase='Calibrazione';name='Silenzio';count=left;sub='Non suonare: misuro il rumore della stanza'}
+  else if(st.kind==='announce'){phase='Prossimo pezzo';name=st.piece.label;count=left;sub=`${st.piece.n} colpi, uno ogni ${st.piece.every} s, al lampo rosso`}
+  else if(st.kind==='piece'){phase='Calibrazione';name=st.piece.label;
+    const done=st.cues.filter(c=>c<=now).length;count=`${done}/${st.piece.n}`;
+    if(st.cues.some(c=>now>=c&&now-c<0.15))cls='flash';
+    sub=done<st.piece.n?'Colpisci al lampo':'Lascia suonare';next=st.next?`Dopo: ${st.next.label}`:''}
+  else if(st.kind==='prep'){phase='Calibrazione finita';name='Prepara il click';count=left;sub=`${S.bpm} BPM · primo: ${st.sec.name}`}
+  else if(st.kind==='countin'){phase='Attacca';name=st.sec.name;const b=Math.floor(el/st.beat);count=b+1;if(el-b*st.beat<0.12)cls='beat';sub=`${S.bpm} BPM`}
+  else if(st.kind==='section'){phase=`${S.bpm} BPM`;name=st.sec.name;const b=Math.floor(el/st.beat);
+    count=`${Math.floor(b/4)+1}/${st.sec.bars}`;sub=`battito ${b%4+1}`;if(el-b*st.beat<0.12)cls=b%4===0?'flash':'beat';next=st.next?`Dopo: ${st.next.name}`:'Ultima sezione'}
+  else if(st.kind==='rest'){phase='Pausa';name=st.sec.name;count=left;sub='Prossima sezione'}
+  else if(st.kind==='end'){finish();return}
+  $('phase').textContent=phase;$('name').textContent=name;$('count').textContent=count;$('sub').textContent=sub;$('next').textContent=next;
+  $('circle').className=cls;
+  raf=requestAnimationFrame(stageLoop);
+}
+let lastBlob=null,lastJson=null,lastName='';
+function finish(){
+  if(!recording)return;
+  cancelAnimationFrame(raf);
+  const endCtx=ctx.currentTime;recording=false;
+  try{wake?.release()}catch(e){}
+  const sr=ctx.sampleRate,start=(recStartFrame??0)/sr,dur=nRec/sr;
+  const marks=TL.marks.filter(m=>m.t<=endCtx).map(m=>Object.assign({},m,{t:+(m.t-start).toFixed(4)})).filter(m=>m.t>=0);
+  const meta={app:'drumtx-cal',version:VERSION,created:TL.created.toString(),sampleRate:sr,samples:nRec,duration:+dur.toFixed(3),
+    bpm:S.bpm,clickAudio:S.click,track:trackSettings,userAgent:navigator.userAgent,peak_dbfs:+db(maxPk).toFixed(2),clipped_samples:clips,
+    kit:S.kit.filter(p=>p.on).map(({id,label,n,every})=>({id,label,n,every})),markers:marks};
+  lastJson=JSON.stringify(meta,null,1);
+  lastBlob=makeWav(chunks,nRec,sr,lastJson);
+  const d=TL.created,p=n=>String(n).padStart(2,'0');
+  lastName=`drumtx_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+  $('stage').classList.remove('on');$('done').hidden=false;
+  $('doneInfo').textContent=`${mmss(dur)} di audio · ${marks.filter(m=>m.type==='cue').length} colpi di calibrazione marcati · picco ${db(maxPk).toFixed(1)} dBFS`+(clips?` · ${clips} campioni a fondo scala`:'');
+}
+function makeWav(chunks,n,sr,json){
+  const jb=new TextEncoder().encode(json),jpad=jb.length%2;
+  const dataBytes=n*2,size=4+(8+16)+(8+dataBytes)+(8+jb.length+jpad);
+  const h=new DataView(new ArrayBuffer(44)),w=(o,s)=>{for(let i=0;i<4;i++)h.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');h.setUint32(4,size,true);w(8,'WAVE');w(12,'fmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);
+  h.setUint32(24,sr,true);h.setUint32(28,sr*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,dataBytes,true);
+  const t=new DataView(new ArrayBuffer(8));'drmx'.split('').forEach((c,i)=>t.setUint8(i,c.charCodeAt(0)));t.setUint32(4,jb.length,true);
+  return new Blob([h,...chunks,t,jb,new Uint8Array(jpad)],{type:'audio/wav'});
+}
+async function share(blob,name,type){
+  const file=new File([blob],name,{type});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});$('saveMsg').textContent='Condiviso: '+name;return}}
+  catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  $('saveMsg').textContent='Scaricato: '+name;
+}
+$('saveWav').onclick=()=>share(lastBlob,lastName+'.wav','audio/wav');
+$('saveJson').onclick=()=>share(new Blob([lastJson],{type:'application/json'}),lastName+'.json','application/json');
+$('againBtn').onclick=()=>{$('done').hidden=true;$('setup').hidden=false;$('saveMsg').textContent='';maxPk=0;window.scrollTo(0,0)};
+renderKit();
+window.__drumtx={get S(){return S},get nRec(){return nRec},finish,get blob(){return lastBlob},get json(){return lastJson}};
+}
+</script>
+</body>
+</html>
