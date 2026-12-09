@@ -39,6 +39,7 @@ header h1{font-size:40px}header p{color:var(--mut);margin:6px 0 0}
 .meter.hot i{background:var(--rec)}
 .small{font-size:14px;color:var(--mut)}
 .flags{font-size:14px;margin-top:8px}.flags span{display:inline-block;margin:2px 10px 2px 0}
+.warnbox{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:light-dark(#fde8e7,#3a1716);color:light-dark(#9b1c17,#ffb4ae);font-size:15px}
 .good{color:var(--ok)}.bad{color:var(--rec)}.unk{color:var(--warn)}
 table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
@@ -64,7 +65,8 @@ label.opt input{width:22px;height:22px;margin-top:2px;flex:none}
       <select id="devSel" hidden></select>
     </div>
     <div class="meter" id="meter"><i></i><b></b></div>
-    <div class="small"><span id="lvl">—</span> · picco massimo <span id="pk">—</span> · colpi a fondo scala <span id="clip">0</span></div>
+    <div class="small"><span id="lvl">—</span> · picco massimo <span id="pk">—</span> <button class="x" id="pkReset" style="min-height:32px;font-size:14px">Azzera</button></div>
+    <p class="warnbox" id="micWarn" hidden></p>
     <div class="flags" id="flags"></div>
     <p class="small">Prova con un colpo forte di rullante: il picco deve restare sotto −1 dBFS. Se arriva a fondo scala, allontana un po' il telefono.</p>
   </section>
@@ -103,10 +105,11 @@ label.opt input{width:22px;height:22px;margin-top:2px;flex:none}
     <label class="opt"><input type="checkbox" id="doCal"><span>Calibrazione</span></label>
     <label class="opt"><input type="checkbox" id="doGroove"><span>Groove</span></label>
     <p class="tot" id="tot"></p>
+    <p class="warnbox" id="startWarn" hidden></p>
     <button class="main" id="startBtn" disabled>Inizia la registrazione</button>
     <p class="small">Lo schermo resta acceso. Non uscire dalla pagina durante la registrazione: Safari potrebbe fermarla.</p>
   </section>
-  <p class="small">drumtx calibrazione v0.1 · niente viene inviato: il file resta sul telefono finché non lo salvi.</p>
+  <p class="small">drumtx calibrazione v0.2 · niente viene inviato: il file resta sul telefono finché non lo salvi.</p>
 </div>
 
 <style>
@@ -132,7 +135,7 @@ label.opt input{width:22px;height:22px;margin-top:2px;flex:none}
     <div id="name" class="big"></div>
   </div>
   <div id="circle"><span id="count"></span></div>
-  <div><div id="sub"></div><div id="next"></div></div>
+  <div><div id="sub"></div><div id="next"></div><div id="stageWarn" style="color:#ff8a80;font-size:18px;min-height:1.3em"></div></div>
   <div class="stagebtns"><button id="stopBtn">Ferma e salva</button></div>
 </div>
 
@@ -152,7 +155,7 @@ label.opt input{width:22px;height:22px;margin-top:2px;flex:none}
 
 <script>
 {
-const VERSION='0.1';
+const VERSION='0.2';
 const $=id=>document.getElementById(id);
 const KIT=[['KICK','Cassa',8,1.5],['SNARE','Rullante',8,1.5],['SNARE_GHOST','Rullante ghost (piano)',8,1.5],
  ['HH_CLOSED','Hi-hat chiuso',8,1.5],['HH_SOFT','Hi-hat chiuso piano',8,1.5],['HH_PEDAL','Hi-hat col piede',8,1.5],
@@ -247,6 +250,16 @@ process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;for(let i=0;i<c.length;
 if(this.n===this.b.length){this.port.postMessage({f:currentFrame+i+1-this.n,d:this.b,p:this.p});this.b=new Float32Array(2048);this.n=0;this.p=0}}return true}}
 registerProcessor('rec',R);`;
 const db=v=>v>0?20*Math.log10(v):-120;
+const BUILTIN=/iphone|ipad|built.?in|integrat|interno|incorporat/i;
+let micEvents=[];
+function micCheck(label){
+  const sr=trackSettings.sampleRate,bad=!BUILTIN.test(label||''),low=sr&&sr<44100;
+  let msg='';
+  if(bad)msg=`Stai registrando da «${esc(label||'microfono sconosciuto')}». Per la calibrazione serve il microfono del telefono: sceglilo nel menu qui sopra. Un microfono Bluetooth (orologio, cuffie) taglia gli acuti di piatti e hi-hat.`;
+  if(low)msg+=(msg?' ':'')+`Il microfono lavora a ${sr} Hz: troppo poco per i piatti.`;
+  $('micWarn').innerHTML=msg;$('micWarn').hidden=!msg;
+  $('startWarn').innerHTML=msg?'Attenzione: il microfono scelto non è quello del telefono (vedi sopra).':'';$('startWarn').hidden=!msg;
+}
 async function startMic(deviceId){
   if(!navigator.mediaDevices?.getUserMedia){$('flags').innerHTML='<span class="bad">Questo browser non dà accesso al microfono. Serve una pagina https in Safari o Chrome.</span>';return}
   const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
@@ -262,9 +275,13 @@ async function startMic(deviceId){
     if(!node){node=new AudioWorkletNode(ctx,'rec',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit'});
       node.port.onmessage=onChunk;const g=ctx.createGain();g.gain.value=0;node.connect(g).connect(ctx.destination)}
     src.connect(node);
-    const tr=stream.getAudioTracks()[0];trackSettings=tr.getSettings?tr.getSettings():{};
-    showFlags(tr.label);
+    const tr=stream.getAudioTracks()[0];trackSettings=tr.getSettings?tr.getSettings():{};trackSettings.label=tr.label;
     const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    // al primo avvio sceglie da solo il microfono del telefono, se il sistema ne ha dato un altro (es. orologio Bluetooth)
+    const bi=devs.find(d=>BUILTIN.test(d.label));
+    if(!deviceId&&bi&&!BUILTIN.test(tr.label)&&bi.deviceId)return startMic(bi.deviceId);
+    tr.onended=()=>{micEvents.push({type:'mic_lost',label:tr.label});if(recording)$('stageWarn').textContent='Microfono perso: ferma e rifai';else checkMicAgain()};
+    showFlags(tr.label);micCheck(tr.label);
     if(devs.length>1){$('devSel').hidden=false;$('devSel').innerHTML=devs.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId===trackSettings.deviceId?'selected':''}>${esc(d.label||'Microfono')}</option>`).join('')}
     $('micBtn').textContent='Microfono attivo';$('micBtn').disabled=true;$('startBtn').disabled=false;
   }catch(e){$('flags').innerHTML=`<span class="bad">Microfono non disponibile: ${esc(e.message||e.name)}</span>`}
@@ -274,6 +291,14 @@ function showFlags(label){
   $('flags').innerHTML=`<span>${esc(label||'Microfono')} · ${ctx.sampleRate} Hz</span>`+f('autoGainControl','Volume automatico')+f('echoCancellation','Cancellazione eco')+f('noiseSuppression','Riduzione rumore');
 }
 $('devSel').onchange=e=>startMic(e.target.value);
+async function checkMicAgain(){$('micBtn').disabled=false;$('micBtn').textContent='Riattiva microfono';$('startBtn').disabled=true}
+navigator.mediaDevices?.addEventListener?.('devicechange',async()=>{
+  const tr=stream?.getAudioTracks()[0];const ok=tr&&tr.readyState==='live';
+  if(recording){micEvents.push({type:'device_change',t_ctx:ctx.currentTime,live:ok,label:tr?.label});
+    $('stageWarn').textContent=ok?'Dispositivi cambiati: controlla il microfono a fine registrazione':'Microfono perso: ferma e rifai'}
+  else if(ok){const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+    if(devs.length>1){$('devSel').hidden=false;$('devSel').innerHTML=devs.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId===trackSettings.deviceId?'selected':''}>${esc(d.label||'Microfono')}</option>`).join('')}}
+});
 $('micBtn').onclick=()=>startMic();
 function onChunk(e){
   const {f,d,p}=e.data;lastPk=Math.max(lastPk,p);
@@ -283,25 +308,29 @@ function onChunk(e){
   for(let i=0;i<d.length;i++){let v=d[i];if(v>=0.999||v<=-0.999)clips++;v=v<-1?-1:v>1?1:v;q[i]=v<0?v*32768:v*32767}
   chunks.push(q);nRec+=d.length;if(p>maxPk)maxPk=p;
 }
-function meterLoop(){
-  const v=db(lastPk);lastPk*=0.6;
-  const w=Math.max(0,Math.min(100,(v+60)/60*100));
-  if(!recording){$('meter').firstElementChild.style.width=w+'%';$('meter').classList.toggle('hot',v>-1);
-    $('lvl').textContent=v<-100?'—':v.toFixed(1)+' dBFS'}
+let disp=-120,winPk=0,lastTxt=0;
+function meterLoop(ts){
+  const p=lastPk;lastPk=0;winPk=Math.max(winPk,p);if(!recording&&p>maxPk)maxPk=p;
+  disp=Math.max(db(p),disp-0.5);            // sale subito, scende di circa 30 dB al secondo
+  const w=Math.max(0,Math.min(100,(disp+60)/60*100));
+  if(!recording){$('meter').firstElementChild.style.width=w+'%';$('meter').classList.toggle('hot',disp>-1)}
   else $('miniLvl').style.width=w+'%';
+  if(ts-lastTxt>300){lastTxt=ts;                 // numeri: il picco degli ultimi 0,3 s, aggiornato 3 volte al secondo
+    if(!recording){$('lvl').textContent=winPk>1e-6?`${Math.round(db(winPk))} dBFS`:'—';
+      $('pk').textContent=maxPk?db(maxPk).toFixed(1)+' dBFS':'—';
+      $('meter').lastElementChild.style.left=Math.max(0,Math.min(100,(db(maxPk)+60)/60*100))+'%'}
+    winPk=0}
   requestAnimationFrame(meterLoop);
 }
 requestAnimationFrame(meterLoop);
-// peak hold outside recording, for the setup test
-setInterval(()=>{if(!recording&&lastPk>maxPk){maxPk=lastPk}if(!recording){$('pk').textContent=maxPk?db(maxPk).toFixed(1)+' dBFS':'—';
-  $('meter').lastElementChild.style.left=Math.max(0,Math.min(100,(db(maxPk)+60)/60*100))+'%'}},100);
+$('pkReset').onclick=()=>{maxPk=0};
 
 // ---------- session ----------
 let TL,wake=null,raf,clickNext=0;
 async function lockScreen(){try{wake=await navigator.wakeLock?.request('screen')}catch(e){wake=null}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&recording)lockScreen()});
 $('startBtn').onclick=async()=>{
-  await ctx.resume();chunks=[];nRec=0;recStartFrame=null;maxPk=0;clips=0;recording=true;
+  await ctx.resume();micEvents=[];$('stageWarn').textContent='';chunks=[];nRec=0;recStartFrame=null;maxPk=0;clips=0;recording=true;
   await lockScreen();
   TL=buildTimeline(ctx.currentTime+0.6);TL.created=new Date();clickNext=0;
   $('setup').hidden=true;$('stage').classList.add('on');
@@ -352,7 +381,7 @@ function finish(){
   const sr=ctx.sampleRate,start=(recStartFrame??0)/sr,dur=nRec/sr;
   const marks=TL.marks.filter(m=>m.t<=endCtx).map(m=>Object.assign({},m,{t:+(m.t-start).toFixed(4)})).filter(m=>m.t>=0);
   const meta={app:'drumtx-cal',version:VERSION,created:TL.created.toString(),sampleRate:sr,samples:nRec,duration:+dur.toFixed(3),
-    bpm:S.bpm,clickAudio:S.click,track:trackSettings,userAgent:navigator.userAgent,peak_dbfs:+db(maxPk).toFixed(2),clipped_samples:clips,
+    bpm:S.bpm,clickAudio:S.click,track:trackSettings,micEvents:micEvents.map(m=>m.t_ctx!==undefined?Object.assign({},m,{t:+(m.t_ctx-start).toFixed(3)}):m),userAgent:navigator.userAgent,peak_dbfs:+db(maxPk).toFixed(2),clipped_samples:clips,
     kit:S.kit.filter(p=>p.on).map(({id,label,n,every})=>({id,label,n,every})),markers:marks};
   lastJson=JSON.stringify(meta,null,1);
   lastBlob=makeWav(chunks,nRec,sr,lastJson);
